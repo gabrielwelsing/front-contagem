@@ -1,5 +1,7 @@
 // ===== CONFIGURAÇÃO =====
-const API_URL = 'https://back-contagem-production.up.railway.app';
+const API_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    ? 'http://localhost:3001'
+    : 'https://back-contagem-production.up.railway.app';
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 const PRECO_PROJETADO = 0.35;
@@ -23,11 +25,17 @@ let servSelecionado = '';
 let historico = [];
 let currentUser = null;
 
+// Etapa 1 (notas): só aparece para quem tem aba na planilha de produção
+let usaNotas = false;
+let notas = [];
+let notaAtual = null;          // nota aberta na contagem (etapa 2)
+let dataEntradaEditada = false; // usuário mexeu na data de entrada à mão
+
 // ===== DOM =====
 const $ = id => document.getElementById(id);
 
 // ===== FEEDBACK VISUAL =====
-function mostrarFeedback(msg, tipo = 'sucesso') {
+function mostrarFeedback(msg, tipo = 'sucesso', duracao = 3000) {
     let el = document.getElementById('feedback-toast');
     if (!el) {
         el = document.createElement('div');
@@ -40,7 +48,7 @@ function mostrarFeedback(msg, tipo = 'sucesso') {
     el.style.color = '#fff';
     el.style.opacity = '1';
     clearTimeout(el._timeout);
-    el._timeout = setTimeout(() => { el.style.opacity = '0'; }, 3000);
+    el._timeout = setTimeout(() => { el.style.opacity = '0'; }, duracao);
 }
 
 // ===== INIT =====
@@ -66,7 +74,18 @@ function init() {
         buildAmbBar();
         buildServBar();
         carregarHistorico();
+        carregarConfigNotas();
     });
+
+    $('data-entrada-input').addEventListener('input', function() {
+        dataEntradaEditada = true;
+        this.classList.remove('sugerida');
+    });
+    $('nova-ns').addEventListener('input', function() {
+        this.value = this.value.replace(/\D/g, '').slice(0, 10);
+        this.classList.toggle('valid', this.value.length === 10);
+    });
+    $('nova-ns').addEventListener('keydown', e => { if (e.key === 'Enter') adicionarNota(); });
 }
 
 // ===== CONFIGS POR EMPRESA =====
@@ -336,12 +355,14 @@ async function handleUpload(e) {
 
     pages = [];
     currentPage = 0;
+    const datasArquivos = [];
 
     const isSinglePdf = files.length === 1 && files[0].type === 'application/pdf';
 
     if (isSinglePdf) {
         const data = await readFileAsArrayBuffer(files[0]);
         const pdf = await pdfjsLib.getDocument(new Uint8Array(data)).promise;
+        datasArquivos.push(await dataDoPdf(pdf, files[0]));
         for (let i = 1; i <= pdf.numPages; i++) {
             const page = await pdf.getPage(i);
             const vp = page.getViewport({ scale: 2 });
@@ -356,6 +377,7 @@ async function handleUpload(e) {
             if (file.type === 'application/pdf') {
                 const data = await readFileAsArrayBuffer(file);
                 const pdf = await pdfjsLib.getDocument(new Uint8Array(data)).promise;
+                datasArquivos.push(await dataDoPdf(pdf, file));
                 for (let i = 1; i <= pdf.numPages; i++) {
                     const page = await pdf.getPage(i);
                     const vp = page.getViewport({ scale: 2 });
@@ -368,6 +390,7 @@ async function handleUpload(e) {
                 const imgData = await readFileAsDataURL(file);
                 const dim = await getImageDimensions(imgData);
                 allImages.push({ data: imgData, w: dim.w, h: dim.h });
+                datasArquivos.push(await dataDaImagem(file));
             }
         }
 
@@ -378,7 +401,52 @@ async function handleUpload(e) {
         }
     }
 
+    sugerirDataEntrada(datasArquivos);
     if (pages.length > 0) mostrarTelaDesenho();
+}
+
+// ===== DATA DE ENTRADA (sugerida pela data de criação do arquivo) =====
+// PDF: data de criação gravada dentro do arquivo. Foto: data da captura (EXIF).
+// Na falta delas, a data de modificação do arquivo. O usuário sempre confere.
+async function dataDoPdf(pdf, file) {
+    try {
+        const meta = await pdf.getMetadata();
+        const bruta = meta && meta.info && meta.info.CreationDate;
+        if (bruta) {
+            const d = (pdfjsLib.PDFDateString && pdfjsLib.PDFDateString.toDateObject(bruta)) || null;
+            if (d && !isNaN(d.getTime())) return d;
+            const m = /D:(\d{4})(\d{2})(\d{2})/.exec(bruta);
+            if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+        }
+    } catch {}
+    return file.lastModified ? new Date(file.lastModified) : null;
+}
+
+async function dataDaImagem(file) {
+    try {
+        if (typeof exifr !== 'undefined') {
+            const exif = await exifr.parse(file, ['DateTimeOriginal', 'CreateDate']);
+            const d = exif && (exif.DateTimeOriginal || exif.CreateDate);
+            if (d instanceof Date && !isNaN(d.getTime())) return d;
+        }
+    } catch {}
+    return file.lastModified ? new Date(file.lastModified) : null;
+}
+
+function dataParaISO(d) {
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function sugerirDataEntrada(datas) {
+    if (!notaAtual || dataEntradaEditada) return;
+    const validas = datas.filter(d => d instanceof Date && !isNaN(d.getTime()));
+    if (validas.length === 0) return;
+    const maisAntiga = new Date(Math.min(...validas.map(d => d.getTime())));
+    const input = $('data-entrada-input');
+    input.value = dataParaISO(maisAntiga);
+    input.classList.add('sugerida');
+    input.title = 'Sugerida pela data do arquivo. Confira antes de salvar.';
 }
 
 function generateUnifiedPdf(images) {
@@ -410,6 +478,7 @@ function mostrarTelaDesenho() {
     $('hdr-row2').classList.remove('hidden');
     $('btn-voltar').classList.remove('hidden');
     $('btn-salvar').classList.remove('hidden');
+    $('btn-notas').classList.add('hidden');
 
     zoomReset();
     renderCurrentPage();
@@ -423,6 +492,8 @@ function voltarUpload() {
     $('hdr-row2').classList.add('hidden');
     $('btn-voltar').classList.add('hidden');
     $('btn-salvar').classList.add('hidden');
+    $('btn-notas').classList.toggle('hidden', !usaNotas);
+    $('ns-group').classList.remove('hidden');
     $('file-input').value = '';
     carregarHistorico();
 }
@@ -597,6 +668,8 @@ async function salvarProjeto() {
     if (!topoSelecionado) { alert('Selecione um Topógrafo.'); return; }
     if (!ambSelecionado) { alert('Selecione Ambiental (SIM ou NÃO).'); return; }
     if (getAllPostes().length === 0) { alert('Adicione pelo menos um poste.'); return; }
+    const dataEntrada = $('data-entrada-input').value;
+    if (notaAtual && !dataEntrada) { alert('Informe a Data de Entrada.'); return; }
 
     baixarImagemCosturada(ns);
 
@@ -617,6 +690,11 @@ async function salvarProjeto() {
         servidao: servSelecionado,
         km_valor: parseKmValue()
     };
+    const veioDeNota = Boolean(notaAtual);
+    if (veioDeNota) {
+        projeto.nota_id = notaAtual.id;
+        projeto.data_entrada = dataEntrada;
+    }
 
     const token = localStorage.getItem('hub_token');
     const btnSalvar = $('btn-salvar');
@@ -635,7 +713,8 @@ async function salvarProjeto() {
         });
 
         if (res.ok) {
-            mostrarFeedback('✅ Projeto salvo com sucesso!', 'sucesso');
+            const data = await res.json().catch(() => ({}));
+            avisarResultadoPlanilha(data.nota, '✅ Projeto salvo com sucesso!');
         } else {
             const data = await res.json();
             const msg = data.errors ? data.errors.join(', ') : (data.error || 'Erro ao salvar');
@@ -664,6 +743,7 @@ async function salvarProjeto() {
     $('amb-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active', 'active-green'));
     $('serv-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active', 'active-amber'));
     voltarUpload();
+    if (veioDeNota) irParaNotas();
 }
 
 function baixarImagemCosturada(ns) {
@@ -705,6 +785,251 @@ function baixarImagemCosturada(ns) {
         link.href = finalCanvas.toDataURL('image/png');
         link.click();
     })();
+}
+
+// ===== NOTAS (etapa 1) =====
+function authHeaders(json) {
+    const h = { Authorization: 'Bearer ' + localStorage.getItem('hub_token') };
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+}
+
+function esc(txt) {
+    return String(txt === null || txt === undefined ? '' : txt)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function carregarConfigNotas() {
+    try {
+        const res = await fetch(`${API_URL}/api/notas/config`, { headers: authHeaders() });
+        if (!res.ok) return;
+        const cfg = await res.json();
+        usaNotas = Boolean(cfg.usaNotas);
+        if (!usaNotas) return;
+        $('notas-sub').textContent = cfg.aba && cfg.planilhaConfigurada
+            ? `Lançando na aba ${cfg.aba} da planilha de produção.`
+            : 'Esta conta não lança na planilha (as notas ficam só no app).';
+        irParaNotas();
+    } catch {}
+}
+
+function irParaNotas() {
+    sairDaNota();
+    $('tela-upload').classList.add('hidden');
+    $('tela-desenho').classList.add('hidden');
+    $('hdr-row2').classList.add('hidden');
+    $('btn-voltar').classList.add('hidden');
+    $('btn-salvar').classList.add('hidden');
+    $('btn-notas').classList.add('hidden');
+    $('ns-group').classList.add('hidden');
+    $('tela-notas').classList.remove('hidden');
+    carregarNotas();
+    setTimeout(() => $('nova-ns').focus(), 50);
+}
+
+function abrirContagemAvulsa() {
+    sairDaNota();
+    $('tela-notas').classList.add('hidden');
+    voltarUpload();
+}
+
+function sairDaNota() {
+    notaAtual = null;
+    dataEntradaEditada = false;
+    const ns = $('ns-input');
+    ns.readOnly = false;
+    ns.value = '';
+    ns.classList.remove('valid');
+    $('entrada-group').classList.add('hidden');
+    const de = $('data-entrada-input');
+    de.value = '';
+    de.classList.remove('sugerida');
+}
+
+async function carregarNotas() {
+    try {
+        const res = await fetch(`${API_URL}/api/notas`, { headers: authHeaders() });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        notas = data.notas || [];
+    } catch {
+        mostrarFeedback('❌ Não foi possível carregar as notas.', 'erro');
+    }
+    renderizarNotas();
+}
+
+function montarSelectTopografos() {
+    const sel = $('nova-topo');
+    const atual = sel.value;
+    // Pré-preenche com o topógrafo da última linha (ou o último usado)
+    let padrao = atual;
+    if (!padrao) {
+        const ultima = notas[notas.length - 1];
+        padrao = ultima ? ultima.topografo : '';
+        if (!padrao) { try { padrao = localStorage.getItem('contagem_ultimo_topo') || ''; } catch {} }
+    }
+    const opcoes = [...TOPOGRAFOS];
+    if (padrao && !opcoes.includes(padrao)) opcoes.push(padrao);
+    sel.innerHTML = '<option value="">Topógrafo…</option>' +
+        opcoes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+    sel.value = padrao || '';
+}
+
+const STATUS_PLANILHA = {
+    ok:           { icone: '✅', texto: 'Lançada' },
+    pendente:     { icone: '⏳', texto: 'Enviando…' },
+    erro:         { icone: '⚠️', texto: 'Falhou' },
+    conflito:     { icone: '⚠️', texto: 'Conferir' },
+    sem_planilha: { icone: '—',  texto: 'Só no app' },
+};
+
+function renderizarNotas() {
+    montarSelectTopografos();
+    const corpo = $('notas-corpo');
+    if (notas.length === 0) {
+        corpo.innerHTML = '<tr><td colspan="6" class="notas-vazia">Nenhuma nota pendente. Digite a NS abaixo para começar.</td></tr>';
+        return;
+    }
+    const meuEmail = currentUser && currentUser.email;
+    corpo.innerHTML = notas.map(n => {
+        const st = STATUS_PLANILHA[n.planilha_status] || STATUS_PLANILHA.pendente;
+        const us = n.us_ok && n.us !== null ? fmtVal(parseFloat(n.us)) : '';
+        const reenviar = ['erro', 'conflito', 'pendente'].includes(n.planilha_status)
+            ? `<button class="nota-reenviar" onclick="reenviarNota(${n.id})" title="Reenviar para a planilha">↻</button>` : '';
+        const dono = n.user_email && n.user_email !== meuEmail
+            ? `<div class="nota-dono">${esc(n.aba || n.user_email)}</div>` : '';
+        const apagar = !n.us_ok && !n.gedex_ok
+            ? `<button class="nota-del" onclick="apagarNota(${n.id})" title="Apagar nota lançada por engano">🗑</button>` : '';
+        const linha = n.planilha_linha && n.planilha_status !== 'sem_planilha' ? ` · linha ${n.planilha_linha}` : '';
+        return `<tr class="${n.gedex_ok ? 'nota-concluida' : ''}">
+            <td><button class="nota-ns" onclick="abrirNota(${n.id})" title="Abrir a contagem desta NS">${esc(n.ns)} ▸</button></td>
+            <td>${esc(n.topografo)}${dono}</td>
+            <td><label class="nota-check"><input type="checkbox" disabled ${n.us_ok ? 'checked' : ''}> <span>${us ? 'US ' + us : ''}</span></label></td>
+            <td><label class="nota-check"><input type="checkbox" ${n.gedex_ok ? 'checked' : ''} onchange="marcarGedex(${n.id}, this)"> <span>${n.gedex_ok ? 'OK' : ''}</span></label></td>
+            <td class="nota-status" title="${esc(n.planilha_erro || '')}">${st.icone} ${st.texto}${linha} ${reenviar}</td>
+            <td>${apagar}</td>
+        </tr>`;
+    }).join('');
+}
+
+async function adicionarNota() {
+    const nsEl = $('nova-ns');
+    const ns = nsEl.value.trim();
+    const topografo = $('nova-topo').value;
+    if (!/^\d{10}$/.test(ns)) { mostrarFeedback('❌ A NS deve ter 10 dígitos.', 'erro'); nsEl.focus(); return; }
+    if (!topografo) { mostrarFeedback('❌ Escolha o topógrafo.', 'erro'); $('nova-topo').focus(); return; }
+
+    const btn = $('btn-add-nota');
+    btn.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/api/notas`, {
+            method: 'POST', headers: authHeaders(true), body: JSON.stringify({ ns, topografo })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            mostrarFeedback('❌ ' + (data.errors ? data.errors.join(' ') : (data.error || 'Erro ao criar nota.')), 'erro');
+            return;
+        }
+        try { localStorage.setItem('contagem_ultimo_topo', topografo); } catch {}
+        notas.push(data.nota);
+        nsEl.value = '';
+        nsEl.classList.remove('valid');
+        renderizarNotas();
+        $('nova-topo').value = topografo;
+        avisarResultadoPlanilha(data.nota, `✅ NS ${ns} adicionada.`);
+    } catch {
+        mostrarFeedback('❌ Backend offline. Nota não criada.', 'erro');
+    } finally {
+        btn.disabled = false;
+        nsEl.focus();
+    }
+}
+
+function avisarResultadoPlanilha(nota, msgOk) {
+    if (!nota || nota.planilha_status === 'ok' || nota.planilha_status === 'sem_planilha') {
+        mostrarFeedback(msgOk + (nota && nota.planilha_status === 'ok' && nota.planilha_linha ? ` Planilha: linha ${nota.planilha_linha}.` : ''), 'sucesso');
+    } else {
+        mostrarFeedback('⚠️ Salvo no app, mas a planilha não foi atualizada: ' + (nota.planilha_erro || 'tente reenviar.'), 'erro', 8000);
+    }
+}
+
+function atualizarNotaNaLista(nota) {
+    if (!nota) return;
+    const i = notas.findIndex(n => n.id === nota.id);
+    if (i >= 0) notas[i] = nota;
+    renderizarNotas();
+}
+
+async function marcarGedex(id, checkbox) {
+    const ok = checkbox.checked;
+    checkbox.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/api/notas/${id}/gedex`, {
+            method: 'PATCH', headers: authHeaders(true), body: JSON.stringify({ ok })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erro ao marcar Gedex.');
+        atualizarNotaNaLista(data.nota);
+        if (data.nota && data.nota.planilha_status !== 'ok' && data.nota.planilha_status !== 'sem_planilha') {
+            avisarResultadoPlanilha(data.nota, '');
+        }
+    } catch (err) {
+        checkbox.checked = !ok;
+        checkbox.disabled = false;
+        mostrarFeedback('❌ ' + err.message, 'erro');
+    }
+}
+
+async function reenviarNota(id) {
+    try {
+        const res = await fetch(`${API_URL}/api/notas/${id}/sincronizar`, { method: 'POST', headers: authHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erro ao reenviar.');
+        atualizarNotaNaLista(data.nota);
+        avisarResultadoPlanilha(data.nota, '✅ Planilha atualizada.');
+    } catch (err) {
+        mostrarFeedback('❌ ' + err.message, 'erro');
+    }
+}
+
+async function apagarNota(id) {
+    const nota = notas.find(n => n.id === id);
+    if (!nota || !confirm(`Apagar a NS ${nota.ns} da lista?`)) return;
+    try {
+        const res = await fetch(`${API_URL}/api/notas/${id}`, { method: 'DELETE', headers: authHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erro ao apagar.');
+        notas = notas.filter(n => n.id !== id);
+        renderizarNotas();
+        mostrarFeedback(data.limpouPlanilha ? '✅ Nota apagada (e retirada da planilha).' : '✅ Nota apagada.', 'sucesso');
+    } catch (err) {
+        mostrarFeedback('❌ ' + err.message, 'erro');
+    }
+}
+
+function abrirNota(id) {
+    const nota = notas.find(n => n.id === id);
+    if (!nota) return;
+    sairDaNota();
+    notaAtual = nota;
+
+    const ns = $('ns-input');
+    ns.value = nota.ns;
+    ns.readOnly = true;
+    ns.classList.add('valid');
+
+    topoSelecionado = nota.topografo;
+    $('topo-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.toggle('active', b.textContent === nota.topografo));
+
+    $('entrada-group').classList.remove('hidden');
+    if (nota.data_entrada) {
+        $('data-entrada-input').value = String(nota.data_entrada).slice(0, 10);
+        dataEntradaEditada = true; // reabrindo: mantém a data já informada
+    }
+
+    $('tela-notas').classList.add('hidden');
+    voltarUpload();
 }
 
 // ===== HISTÓRICO =====
