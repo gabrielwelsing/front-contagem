@@ -891,13 +891,13 @@ function renderizarNotas() {
         corpo.innerHTML = '<tr><td colspan="6" class="notas-vazia">Nenhuma nota pendente. Digite a NS abaixo para começar.</td></tr>';
         return;
     }
-    const meuEmail = currentUser && currentUser.email;
+    const meuId = currentUser && currentUser.user_id;
     corpo.innerHTML = notas.map(n => {
         const st = STATUS_PLANILHA[n.planilha_status] || STATUS_PLANILHA.pendente;
         const us = n.us_ok && n.us !== null ? fmtVal(parseFloat(n.us)) : '';
         const reenviar = ['erro', 'conflito', 'pendente'].includes(n.planilha_status)
             ? `<button class="nota-reenviar" onclick="reenviarNota(${n.id})" title="Reenviar para a planilha">↻</button>` : '';
-        const dono = n.user_email && n.user_email !== meuEmail
+        const dono = n.user_id !== meuId
             ? `<div class="nota-dono">${esc(n.aba || n.user_email)}</div>` : '';
         const apagar = !n.us_ok && !n.gedex_ok
             ? `<button class="nota-del" onclick="apagarNota(${n.id})" title="Apagar nota lançada por engano">🗑</button>` : '';
