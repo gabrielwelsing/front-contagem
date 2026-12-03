@@ -88,7 +88,7 @@ function init() {
         this.classList.toggle('valid', this.value.length === 10);
     });
     $('nova-ns').addEventListener('keydown', e => { if (e.key === 'Enter') adicionarNota(); });
-    $('kaffa-input').addEventListener('change', function() { setKaffa(this.checked); });
+    $('kaffa-btn').addEventListener('click', () => setKaffa(!kaffaAtivo));
     $('ed-kaffa').addEventListener('change', atualizarCamposEdicao);
     $('ed-amb').addEventListener('change', atualizarCamposEdicao);
     $('ed-ns').addEventListener('input', function() {
@@ -106,8 +106,9 @@ function init() {
 // abrir arquivo nem marcar postes) e lança KAFFA na coluna OBS.
 function setKaffa(on) {
     kaffaAtivo = Boolean(on);
-    $('kaffa-input').checked = kaffaAtivo;
-    $('kaffa-toggle').classList.toggle('on', kaffaAtivo);
+    $('kaffa-btn').classList.toggle('on', kaffaAtivo);
+    $('kaffa-btn').setAttribute('aria-pressed', String(kaffaAtivo));
+    $('kaffa-btn').textContent = kaffaAtivo ? '✓ Kaffa' : 'Kaffa';
     aplicarKaffaNaTela();
 }
 

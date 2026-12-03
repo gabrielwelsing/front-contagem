@@ -182,6 +182,9 @@
         .kaffa-toggle{display:flex;align-items:center;gap:6px;border:1px solid var(--s300);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:800;color:var(--s500);cursor:pointer;user-select:none;height:28px;background:var(--white)}
         .kaffa-toggle input{width:14px;height:14px;cursor:pointer;accent-color:#7c3aed}
         .kaffa-toggle.on{background:#f5f3ff;border-color:#7c3aed;color:#6d28d9}
+        .kaffa-btn{border:1px solid var(--s300);border-radius:6px;padding:0 14px;height:30px;font-size:12px;font-weight:800;color:var(--s500);background:var(--white);cursor:pointer}
+        .kaffa-btn:hover{border-color:#7c3aed;color:#6d28d9}
+        .kaffa-btn.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
         .tag-kaffa{display:inline-block;background:#ede9fe;color:#6d28d9;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;letter-spacing:.04em}
         .hist-tag.kaffa{background:#ede9fe;color:#6d28d9;border-color:#ddd6fe}
 
@@ -279,10 +282,7 @@
             <input type="date" id="data-entrada-input" class="ns-input" style="width:140px">
         </div>
         <div id="kaffa-group" class="ns-group">
-            <div class="ns-label">Foi para o Kaffa?</div>
-            <label id="kaffa-toggle" class="kaffa-toggle" title="Marque quando a nota foi para o Kaffa: salva sem somatório de US e lança KAFFA na coluna OBS">
-                <input type="checkbox" id="kaffa-input"> KAFFA
-            </label>
+            <button type="button" id="kaffa-btn" class="kaffa-btn" aria-pressed="false" title="Clique quando a nota foi para o Kaffa: salva sem somatório de US e lança KAFFA na coluna OBS. Clique de novo para desfazer.">Kaffa</button>
         </div>
     </div>
     <div class="hdr-right">
