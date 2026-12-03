@@ -177,6 +177,56 @@
         .btn-add{background:var(--b600);color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
         .btn-add:hover{background:var(--b700)}
         .btn-add:disabled{opacity:.5;cursor:default}
+
+        /* Kaffa */
+        .kaffa-toggle{display:flex;align-items:center;gap:6px;border:1px solid var(--s300);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:800;color:var(--s500);cursor:pointer;user-select:none;height:28px;background:var(--white)}
+        .kaffa-toggle input{width:14px;height:14px;cursor:pointer;accent-color:#7c3aed}
+        .kaffa-toggle.on{background:#f5f3ff;border-color:#7c3aed;color:#6d28d9}
+        .tag-kaffa{display:inline-block;background:#ede9fe;color:#6d28d9;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;letter-spacing:.04em}
+        .hist-tag.kaffa{background:#ede9fe;color:#6d28d9;border-color:#ddd6fe}
+
+        /* NS repetida */
+        .notas-tabela tr.nota-repetida td{background:#fff7ed}
+        .notas-tabela tr.nota-repetida td:first-child{box-shadow:inset 3px 0 0 #f97316}
+        .tag-repetida{display:inline-block;background:#ffedd5;color:#c2410c;font-size:8px;font-weight:800;padding:1px 5px;border-radius:4px;margin-left:4px;text-transform:uppercase}
+        .nota-max{background:none;border:1px solid #fdba74;color:#c2410c;border-radius:4px;cursor:pointer;font-size:11px;line-height:1;padding:2px 5px;margin-left:4px}
+        .nota-max:hover{background:#ffedd5}
+        .nota-editar{background:none;border:1px solid var(--s300);color:var(--s700);border-radius:6px;cursor:pointer;font-size:10px;font-weight:700;padding:4px 10px;white-space:nowrap}
+        .nota-editar:hover{border-color:var(--b500);color:var(--b700);background:var(--b50)}
+
+        /* Janelas (Editar / Ocorrências) */
+        .janela-fundo{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px}
+        .janela-fundo.hidden{display:none}
+        .janela{background:var(--white);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.25);width:100%;max-width:460px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden}
+        .janela.larga{max-width:980px}
+        .janela-topo{padding:14px 18px;border-bottom:1px solid var(--s200);display:flex;justify-content:space-between;align-items:center;gap:8px}
+        .janela-titulo{font-size:14px;font-weight:800;color:var(--s900)}
+        .janela-fechar{background:none;border:none;font-size:18px;color:var(--s400);cursor:pointer;line-height:1}
+        .janela-corpo{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+        .janela-rodape{padding:12px 18px;border-top:1px solid var(--s200);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+        .campo{display:flex;flex-direction:column;gap:4px}
+        .campo label{font-size:9px;font-weight:700;color:var(--s500);text-transform:uppercase;letter-spacing:.05em}
+        .campo input[type=text],.campo input[type=date],.campo select{border:1px solid var(--s300);border-radius:6px;padding:7px 9px;font-size:13px;font-family:'Inter',sans-serif;outline:none;background:var(--white);width:100%}
+        .campo input:focus,.campo select:focus{border-color:var(--b500)}
+        .campo input:disabled{background:var(--s100);color:var(--s400)}
+        .campos-linha{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+        .janela-nota{font-size:10px;color:var(--s400);line-height:1.4}
+        .btn-perigo{background:none;border:1px solid #fecaca;color:#dc2626;padding:7px 12px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer}
+        .btn-perigo:hover{background:#fef2f2}
+        .btn-perigo.cheio{background:#dc2626;color:#fff;border-color:#dc2626}
+        .btn-perigo.cheio:hover{background:#b91c1c}
+        .btn-sec{background:var(--white);border:1px solid var(--s300);color:var(--s700);padding:7px 12px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer}
+        .btn-sec:hover{background:var(--s100)}
+        .confirmar-exclusao{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px;font-size:12px;color:#7f1d1d;display:flex;flex-direction:column;gap:8px}
+        .confirmar-exclusao label{display:flex;gap:6px;align-items:center;font-weight:600}
+        .ocorr-secao h4{font-size:11px;font-weight:800;color:var(--s700);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+        .ocorr-wrap{overflow-x:auto;border:1px solid var(--s200);border-radius:8px}
+        .ocorr-tab{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}
+        .ocorr-tab th{background:var(--s100);color:var(--s500);font-size:9px;font-weight:700;text-transform:uppercase;text-align:left;padding:6px 8px}
+        .ocorr-tab td{padding:6px 8px;border-top:1px solid var(--s100)}
+        .ocorr-tab tr.esta td{background:#fff7ed;font-weight:700}
+        .ocorr-vazio{font-size:11px;color:var(--s400);padding:6px 0}
+        @media (max-width:560px){.campos-linha{grid-template-columns:1fr}}
     </style>
 </head>
 <body>
@@ -227,6 +277,12 @@
         <div id="entrada-group" class="ns-group hidden">
             <div class="ns-label">Data de entrada</div>
             <input type="date" id="data-entrada-input" class="ns-input" style="width:140px">
+        </div>
+        <div id="kaffa-group" class="ns-group">
+            <div class="ns-label">Foi para o Kaffa?</div>
+            <label id="kaffa-toggle" class="kaffa-toggle" title="Marque quando a nota foi para o Kaffa: salva sem somatório de US e lança KAFFA na coluna OBS">
+                <input type="checkbox" id="kaffa-input"> KAFFA
+            </label>
         </div>
     </div>
     <div class="hdr-right">
@@ -352,6 +408,67 @@
 </main>
 
 <div id="rel7-container"></div>
+
+<!-- Editar NS -->
+<div id="janela-editar" class="janela-fundo hidden" onclick="if (event.target === this) fecharEditar()">
+    <div class="janela" role="dialog" aria-modal="true" aria-labelledby="editar-titulo">
+        <div class="janela-topo">
+            <div id="editar-titulo" class="janela-titulo">Editar NS</div>
+            <button class="janela-fechar" onclick="fecharEditar()" aria-label="Fechar">×</button>
+        </div>
+        <div class="janela-corpo">
+            <div class="campos-linha">
+                <div class="campo"><label for="ed-ns">NS (10 dígitos)</label><input type="text" id="ed-ns" maxlength="10" inputmode="numeric" autocomplete="off"></div>
+                <div class="campo"><label for="ed-topo">Topógrafo</label><select id="ed-topo"></select></div>
+            </div>
+            <div id="ed-contagem" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+                <div class="campos-linha">
+                    <div class="campo"><label for="ed-entrada">Data de entrada</label><input type="date" id="ed-entrada"></div>
+                    <div class="campo"><label>&nbsp;</label>
+                        <label id="ed-kaffa-toggle" class="kaffa-toggle"><input type="checkbox" id="ed-kaffa"> KAFFA (sem US)</label>
+                    </div>
+                </div>
+                <div class="campos-linha">
+                    <div class="campo"><label for="ed-us">US</label><input type="text" id="ed-us" inputmode="decimal" placeholder="0,00"></div>
+                    <div class="campos-linha" style="gap:6px">
+                        <div class="campo"><label for="ed-amb">Ambiental</label>
+                            <select id="ed-amb"><option value="">—</option><option value="SIM">SIM</option><option value="NÃO">NÃO</option></select></div>
+                        <div class="campo"><label for="ed-serv">Servidão</label>
+                            <select id="ed-serv"><option value="">—</option><option value="SST">SST</option><option value="SSC">SSC</option><option value="SSTC">SSTC</option></select></div>
+                    </div>
+                </div>
+            </div>
+            <div class="janela-nota">O que você mudar aqui vai para a planilha (por cima do que estiver lá) e para o histórico. ORDEM e REQC não são alterados.</div>
+            <div id="ed-confirmar" class="confirmar-exclusao hidden">
+                <div id="ed-confirmar-texto"></div>
+                <label id="ed-hist-label"><input type="checkbox" id="ed-apagar-hist" checked> Apagar também a contagem desta NS do histórico</label>
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                    <button class="btn-sec" onclick="cancelarExclusao()">Voltar</button>
+                    <button id="ed-btn-confirmar" class="btn-perigo cheio" onclick="confirmarExclusao()">Excluir NS</button>
+                </div>
+            </div>
+        </div>
+        <div class="janela-rodape">
+            <button class="btn-perigo" onclick="pedirExclusao()">🗑 Excluir NS</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn-sec" onclick="recontarNota()" title="Abrir a tela de contagem desta NS">Refazer contagem</button>
+                <button class="btn-sec" onclick="fecharEditar()">Cancelar</button>
+                <button id="ed-btn-salvar" class="btn-add" onclick="salvarEdicao()">Salvar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Vezes que a NS apareceu -->
+<div id="janela-ocorr" class="janela-fundo hidden" onclick="if (event.target === this) fecharOcorrencias()">
+    <div class="janela larga" role="dialog" aria-modal="true" aria-labelledby="ocorr-titulo">
+        <div class="janela-topo">
+            <div id="ocorr-titulo" class="janela-titulo">Ocorrências da NS</div>
+            <button class="janela-fechar" onclick="fecharOcorrencias()" aria-label="Fechar">×</button>
+        </div>
+        <div id="ocorr-corpo" class="janela-corpo"></div>
+    </div>
+</div>
 
 <script src="app.js"></script>
 </body>

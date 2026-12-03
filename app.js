@@ -30,6 +30,8 @@ let usaNotas = false;
 let notas = [];
 let notaAtual = null;          // nota aberta na contagem (etapa 2)
 let dataEntradaEditada = false; // usuário mexeu na data de entrada à mão
+let kaffaAtivo = false;         // contagem marcada como "foi para o Kaffa" (sem US)
+let notaEditando = null;        // nota aberta na janela Editar
 
 // ===== DOM =====
 const $ = id => document.getElementById(id);
@@ -86,6 +88,40 @@ function init() {
         this.classList.toggle('valid', this.value.length === 10);
     });
     $('nova-ns').addEventListener('keydown', e => { if (e.key === 'Enter') adicionarNota(); });
+    $('kaffa-input').addEventListener('change', function() { setKaffa(this.checked); });
+    $('ed-kaffa').addEventListener('change', atualizarCamposEdicao);
+    $('ed-amb').addEventListener('change', atualizarCamposEdicao);
+    $('ed-ns').addEventListener('input', function() {
+        this.value = this.value.replace(/\D/g, '').slice(0, 10);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (!$('janela-ocorr').classList.contains('hidden')) fecharOcorrencias();
+        else if (!$('janela-editar').classList.contains('hidden')) fecharEditar();
+    });
+}
+
+// ===== KAFFA =====
+// Nota que foi para o Kaffa: salva sem somatório de US (pode salvar sem
+// abrir arquivo nem marcar postes) e lança KAFFA na coluna OBS.
+function setKaffa(on) {
+    kaffaAtivo = Boolean(on);
+    $('kaffa-input').checked = kaffaAtivo;
+    $('kaffa-toggle').classList.toggle('on', kaffaAtivo);
+    aplicarKaffaNaTela();
+}
+
+function aplicarKaffaNaTela() {
+    const naNotas = !$('tela-notas').classList.contains('hidden');
+    if (naNotas) return;
+    const desenhando = !$('tela-desenho').classList.contains('hidden');
+    const mostrar = desenhando || kaffaAtivo;
+    $('hdr-row2').classList.toggle('hidden', !mostrar);
+    $('btn-salvar').classList.toggle('hidden', !mostrar);
+    if (!$('btn-salvar').disabled) {
+        $('btn-salvar').textContent = kaffaAtivo ? '⬇ SALVAR KAFFA' : '⬇ SALVAR (UNIFICADO)';
+    }
+    atualizarTotal();
 }
 
 // ===== CONFIGS POR EMPRESA =====
@@ -479,11 +515,13 @@ function mostrarTelaDesenho() {
     $('btn-voltar').classList.remove('hidden');
     $('btn-salvar').classList.remove('hidden');
     $('btn-notas').classList.add('hidden');
+    $('kaffa-group').classList.remove('hidden');
 
     zoomReset();
     renderCurrentPage();
     atualizarSidebar();
     atualizarTotal();
+    aplicarKaffaNaTela();
 }
 
 function voltarUpload() {
@@ -494,7 +532,9 @@ function voltarUpload() {
     $('btn-salvar').classList.add('hidden');
     $('btn-notas').classList.toggle('hidden', !usaNotas);
     $('ns-group').classList.remove('hidden');
+    $('kaffa-group').classList.remove('hidden');
     $('file-input').value = '';
+    aplicarKaffaNaTela();
     carregarHistorico();
 }
 
@@ -644,6 +684,7 @@ function removerPoste(localIdx) {
 }
 
 function atualizarTotal() {
+    if (kaffaAtivo) { $('total-us').textContent = 'KAFFA (sem US)'; return; }
     const allPostes = getAllPostes();
     const total = (allPostes.filter(p => p.tipo === 'projetado').length * PRECO_PROJETADO) +
                   (allPostes.filter(p => p.tipo === 'existente').length * PRECO_EXISTENTE) +
@@ -663,18 +704,21 @@ function fmtVal(v) { return v.toFixed(2).replace('.', ','); }
 // ===== SAVE =====
 async function salvarProjeto() {
     const ns = $('ns-input').value;
+    const kaffa = kaffaAtivo;
     if (ns.length !== 10) { alert('NS deve ter exatamente 10 dígitos.'); return; }
-    if (catsSelecionadas.length === 0) { alert('Selecione pelo menos uma Categoria.'); return; }
+    if (!kaffa && catsSelecionadas.length === 0) { alert('Selecione pelo menos uma Categoria.'); return; }
     if (!topoSelecionado) { alert('Selecione um Topógrafo.'); return; }
-    if (!ambSelecionado) { alert('Selecione Ambiental (SIM ou NÃO).'); return; }
-    if (getAllPostes().length === 0) { alert('Adicione pelo menos um poste.'); return; }
+    if (!kaffa && !ambSelecionado) { alert('Selecione Ambiental (SIM ou NÃO).'); return; }
+    if (!kaffa && getAllPostes().length === 0) { alert('Adicione pelo menos um poste.'); return; }
     const dataEntrada = $('data-entrada-input').value;
     if (notaAtual && !dataEntrada) { alert('Informe a Data de Entrada.'); return; }
 
-    baixarImagemCosturada(ns);
+    if (pages.length) baixarImagemCosturada(ns);
 
     const allPostes = getAllPostes().map(p => ({ x: p.x, y: p.y, tipo: p.tipo, page: p.page }));
-    const total = (allPostes.filter(p => p.tipo === 'projetado').length * PRECO_PROJETADO) +
+    // Kaffa não tem somatório de US
+    const total = kaffa ? 0 :
+                  (allPostes.filter(p => p.tipo === 'projetado').length * PRECO_PROJETADO) +
                   (allPostes.filter(p => p.tipo === 'existente').length * PRECO_EXISTENTE) +
                   (allPostes.filter(p => p.tipo === 'rural').length * PRECO_RURAL) +
                   parseKmValue();
@@ -688,7 +732,8 @@ async function salvarProjeto() {
         topografo: topoSelecionado,
         ambiental: ambSelecionado,
         servidao: servSelecionado,
-        km_valor: parseKmValue()
+        km_valor: kaffa ? 0 : parseKmValue(),
+        kaffa
     };
     const veioDeNota = Boolean(notaAtual);
     if (veioDeNota) {
@@ -714,7 +759,7 @@ async function salvarProjeto() {
 
         if (res.ok) {
             const data = await res.json().catch(() => ({}));
-            avisarResultadoPlanilha(data.nota, '✅ Projeto salvo com sucesso!');
+            avisarResultadoPlanilha(data.nota, kaffa ? '✅ Kaffa salvo!' : '✅ Projeto salvo com sucesso!');
         } else {
             const data = await res.json();
             const msg = data.errors ? data.errors.join(', ') : (data.error || 'Erro ao salvar');
@@ -742,6 +787,7 @@ async function salvarProjeto() {
     $('topo-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active'));
     $('amb-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active', 'active-green'));
     $('serv-bar').querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active', 'active-amber'));
+    setKaffa(false);
     voltarUpload();
     if (veioDeNota) irParaNotas();
 }
@@ -823,6 +869,7 @@ function irParaNotas() {
     $('btn-salvar').classList.add('hidden');
     $('btn-notas').classList.add('hidden');
     $('ns-group').classList.add('hidden');
+    $('kaffa-group').classList.add('hidden');
     $('tela-notas').classList.remove('hidden');
     carregarNotas();
     setTimeout(() => $('nova-ns').focus(), 50);
@@ -845,6 +892,7 @@ function sairDaNota() {
     const de = $('data-entrada-input');
     de.value = '';
     de.classList.remove('sugerida');
+    setKaffa(false);
 }
 
 async function carregarNotas() {
@@ -897,18 +945,23 @@ function renderizarNotas() {
         const us = n.us_ok && n.us !== null ? fmtVal(parseFloat(n.us)) : '';
         const reenviar = ['erro', 'conflito', 'pendente'].includes(n.planilha_status)
             ? `<button class="nota-reenviar" onclick="reenviarNota(${n.id})" title="Reenviar para a planilha">↻</button>` : '';
-        const dono = n.user_id !== meuId
+        // o banco devolve o id como texto e o token como número
+        const dono = String(n.user_id) !== String(meuId)
             ? `<div class="nota-dono">${esc(n.aba || n.user_email)}</div>` : '';
-        const apagar = !n.us_ok && !n.gedex_ok
-            ? `<button class="nota-del" onclick="apagarNota(${n.id})" title="Apagar nota lançada por engano">🗑</button>` : '';
         const linha = n.planilha_linha && n.planilha_status !== 'sem_planilha' ? ` · linha ${n.planilha_linha}` : '';
-        return `<tr class="${n.gedex_ok ? 'nota-concluida' : ''}">
-            <td><button class="nota-ns" onclick="abrirNota(${n.id})" title="Abrir a contagem desta NS">${esc(n.ns)} ▸</button></td>
+        const repetida = n.repetida
+            ? `<span class="tag-repetida" title="Esta NS já apareceu antes (planilha ou app)">repetida</span>` +
+              `<button class="nota-max" onclick="verOcorrencias('${esc(n.ns)}', ${n.id})" title="Ver todas as vezes que esta NS apareceu">⤢</button>`
+            : '';
+        const usTexto = n.us_ok && n.kaffa ? '<span class="tag-kaffa">KAFFA</span>' : (us ? 'US ' + us : '');
+        const classes = [n.gedex_ok ? 'nota-concluida' : '', n.repetida ? 'nota-repetida' : ''].join(' ').trim();
+        return `<tr class="${classes}">
+            <td><button class="nota-ns" onclick="abrirNota(${n.id})" title="Abrir a contagem desta NS">${esc(n.ns)} ▸</button>${repetida}</td>
             <td>${esc(n.topografo)}${dono}</td>
-            <td><label class="nota-check"><input type="checkbox" disabled ${n.us_ok ? 'checked' : ''}> <span>${us ? 'US ' + us : ''}</span></label></td>
+            <td><label class="nota-check"><input type="checkbox" disabled ${n.us_ok ? 'checked' : ''}> <span>${usTexto}</span></label></td>
             <td><label class="nota-check"><input type="checkbox" ${n.gedex_ok ? 'checked' : ''} onchange="marcarGedex(${n.id}, this)"> <span>${n.gedex_ok ? 'OK' : ''}</span></label></td>
             <td class="nota-status" title="${esc(n.planilha_erro || '')}">${st.icone} ${st.texto}${linha} ${reenviar}</td>
-            <td>${apagar}</td>
+            <td><button class="nota-editar" onclick="abrirEditar(${n.id})" title="Editar ou excluir esta NS">✏️ Editar</button></td>
         </tr>`;
     }).join('');
 }
@@ -937,7 +990,9 @@ async function adicionarNota() {
         nsEl.classList.remove('valid');
         renderizarNotas();
         $('nova-topo').value = topografo;
-        avisarResultadoPlanilha(data.nota, `✅ NS ${ns} adicionada.`);
+        avisarResultadoPlanilha(data.nota, data.nota && data.nota.repetida
+            ? `⚠️ NS ${ns} já tinha aparecido antes: lançada numa linha nova, marcada em laranja.`
+            : `✅ NS ${ns} adicionada.`);
     } catch {
         mostrarFeedback('❌ Backend offline. Nota não criada.', 'erro');
     } finally {
@@ -993,19 +1048,204 @@ async function reenviarNota(id) {
     }
 }
 
-async function apagarNota(id) {
+// ===== EDITAR / EXCLUIR NS =====
+function separarAmbiental(texto) {
+    const t = String(texto || '').trim().toUpperCase();
+    if (!t) return { amb: '', serv: '' };
+    if (t === 'NÃO' || t === 'NAO') return { amb: 'NÃO', serv: '' };
+    if (t.startsWith('VA-')) return { amb: 'SIM', serv: t.slice(3) };
+    return { amb: 'SIM', serv: '' };
+}
+
+function abrirEditar(id) {
     const nota = notas.find(n => n.id === id);
-    if (!nota || !confirm(`Apagar a NS ${nota.ns} da lista?`)) return;
+    if (!nota) return;
+    notaEditando = nota;
+    $('editar-titulo').textContent = `Editar NS ${nota.ns}`;
+    $('ed-ns').value = nota.ns;
+
+    const sel = $('ed-topo');
+    const opcoes = [...TOPOGRAFOS];
+    if (nota.topografo && !opcoes.includes(nota.topografo)) opcoes.push(nota.topografo);
+    sel.innerHTML = opcoes.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+    sel.value = nota.topografo;
+
+    // Campos da contagem só aparecem depois que ela foi salva
+    $('ed-contagem').classList.toggle('hidden', !nota.us_ok);
+    if (nota.us_ok) {
+        $('ed-entrada').value = nota.data_entrada ? String(nota.data_entrada).slice(0, 10) : '';
+        $('ed-kaffa').checked = Boolean(nota.kaffa);
+        $('ed-us').value = nota.us !== null && nota.us !== undefined ? fmtVal(parseFloat(nota.us)) : '';
+        const { amb, serv } = separarAmbiental(nota.ambiental_servidao);
+        $('ed-amb').value = amb;
+        $('ed-serv').value = serv;
+    }
+    atualizarCamposEdicao();
+    cancelarExclusao();
+    $('ed-btn-salvar').disabled = false;
+    $('janela-editar').classList.remove('hidden');
+    setTimeout(() => $('ed-ns').focus(), 50);
+}
+
+function atualizarCamposEdicao() {
+    const kaffa = $('ed-kaffa').checked;
+    $('ed-kaffa-toggle').classList.toggle('on', kaffa);
+    $('ed-us').disabled = kaffa;
+    if (kaffa) $('ed-us').value = '';
+    const semAmb = $('ed-amb').value !== 'SIM';
+    $('ed-serv').disabled = semAmb;
+    if (semAmb) $('ed-serv').value = '';
+}
+
+function fecharEditar() {
+    $('janela-editar').classList.add('hidden');
+    notaEditando = null;
+}
+
+async function salvarEdicao() {
+    const nota = notaEditando;
+    if (!nota) return;
+    const corpo = { ns: $('ed-ns').value.trim(), topografo: $('ed-topo').value };
+    if (!/^\d{10}$/.test(corpo.ns)) { mostrarFeedback('❌ A NS deve ter 10 dígitos.', 'erro'); return; }
+    if (nota.us_ok) {
+        corpo.kaffa = $('ed-kaffa').checked;
+        corpo.data_entrada = $('ed-entrada').value;
+        corpo.ambiental = $('ed-amb').value;
+        corpo.servidao = $('ed-serv').value;
+        if (!corpo.data_entrada) { mostrarFeedback('❌ Informe a data de entrada.', 'erro'); return; }
+        if (!corpo.kaffa) {
+            if (!corpo.ambiental) { mostrarFeedback('❌ Escolha o ambiental (SIM ou NÃO).', 'erro'); return; }
+            if ($('ed-us').value.trim() === '') { mostrarFeedback('❌ Informe a US.', 'erro'); return; }
+            corpo.us = $('ed-us').value.trim();
+        }
+    }
+    const btn = $('ed-btn-salvar');
+    btn.disabled = true;
     try {
-        const res = await fetch(`${API_URL}/api/notas/${id}`, { method: 'DELETE', headers: authHeaders() });
+        const res = await fetch(`${API_URL}/api/notas/${nota.id}`, {
+            method: 'PATCH', headers: authHeaders(true), body: JSON.stringify(corpo)
+        });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Erro ao apagar.');
-        notas = notas.filter(n => n.id !== id);
+        if (!res.ok) throw new Error(data.errors ? data.errors.join(' ') : (data.error || 'Erro ao salvar.'));
+        fecharEditar();
+        atualizarNotaNaLista(data.nota);
+        carregarHistorico();
+        avisarResultadoPlanilha(data.nota, `✅ NS ${data.nota.ns} atualizada.`);
+    } catch (err) {
+        mostrarFeedback('❌ ' + err.message, 'erro', 6000);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function recontarNota() {
+    const nota = notaEditando;
+    if (!nota) return;
+    fecharEditar();
+    abrirNota(nota.id);
+}
+
+function pedirExclusao() {
+    const nota = notaEditando;
+    if (!nota) return;
+    $('ed-confirmar-texto').innerHTML =
+        `Excluir a NS <b>${esc(nota.ns)}</b>? Ela sai da lista e as células que o app preencheu na planilha ` +
+        `são apagadas${nota.planilha_linha ? ` (linha ${nota.planilha_linha})` : ''}. ` +
+        `Se a linha tiver algo digitado à mão (ORDEM, REQC…), ela não é mexida.`;
+    $('ed-hist-label').classList.toggle('hidden', !nota.us_ok);
+    $('ed-apagar-hist').checked = true;
+    $('ed-confirmar').classList.remove('hidden');
+    $('ed-btn-confirmar').focus();
+}
+
+function cancelarExclusao() {
+    $('ed-confirmar').classList.add('hidden');
+}
+
+async function confirmarExclusao() {
+    const nota = notaEditando;
+    if (!nota) return;
+    const historico = nota.us_ok && $('ed-apagar-hist').checked ? '?historico=1' : '';
+    const btn = $('ed-btn-confirmar');
+    btn.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/api/notas/${nota.id}${historico}`, { method: 'DELETE', headers: authHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erro ao excluir.');
+        fecharEditar();
+        notas = notas.filter(n => n.id !== nota.id);
         renderizarNotas();
-        mostrarFeedback(data.limpouPlanilha ? '✅ Nota apagada (e retirada da planilha).' : '✅ Nota apagada.', 'sucesso');
+        if (historico) carregarHistorico();
+        if (data.avisoPlanilha || data.erroPlanilha) {
+            mostrarFeedback('⚠️ NS excluída do app. ' + (data.avisoPlanilha || ('A planilha não foi alterada: ' + data.erroPlanilha)), 'erro', 9000);
+        } else {
+            mostrarFeedback(data.limpouPlanilha ? '✅ NS excluída (e retirada da planilha).' : '✅ NS excluída.', 'sucesso');
+        }
     } catch (err) {
         mostrarFeedback('❌ ' + err.message, 'erro');
+    } finally {
+        btn.disabled = false;
     }
+}
+
+// ===== VEZES QUE A NS APARECEU =====
+async function verOcorrencias(ns, notaId) {
+    $('ocorr-titulo').textContent = `NS ${ns} — todas as vezes que apareceu`;
+    $('ocorr-corpo').innerHTML = '<div class="ocorr-vazio">Buscando na planilha e no app…</div>';
+    $('janela-ocorr').classList.remove('hidden');
+    try {
+        const res = await fetch(`${API_URL}/api/notas/ocorrencias?ns=${encodeURIComponent(ns)}`, { headers: authHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Erro ao buscar.');
+        const esta = notas.find(n => n.id === notaId);
+        $('ocorr-corpo').innerHTML = montarOcorrencias(data, esta);
+    } catch (err) {
+        $('ocorr-corpo').innerHTML = `<div class="ocorr-vazio">❌ ${esc(err.message)}</div>`;
+    }
+}
+
+function fecharOcorrencias() {
+    $('janela-ocorr').classList.add('hidden');
+}
+
+function dataBR(iso) {
+    if (!iso) return '';
+    const s = String(iso);
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) { const [a, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${a}`; }
+    return s;
+}
+
+function montarOcorrencias(data, esta) {
+    const tabela = (cab, linhas) => linhas.length
+        ? `<div class="ocorr-wrap"><table class="ocorr-tab"><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}</tr></thead>` +
+          `<tbody>${linhas.join('')}</tbody></table></div>`
+        : '<div class="ocorr-vazio">Nenhuma.</div>';
+
+    const plan = (data.planilha || []).map(o => {
+        const ehEsta = esta && o.aba === esta.aba && o.linha === esta.planilha_linha;
+        return `<tr class="${ehEsta ? 'esta' : ''}"><td>${esc(o.aba)}</td><td>${o.linha}${ehEsta ? ' (esta)' : ''}</td>` +
+            `<td>${esc(o.topografo)}</td><td>${esc(o.data_entrada)}</td><td>${esc(o.us)}</td><td>${esc(o.ambiental)}</td>` +
+            `<td>${esc(o.ordem)}</td><td>${esc(o.reqc)}</td><td>${esc(o.data_fechamento)}</td><td>${esc(o.obs)}</td><td>${esc(o.gedex)}</td></tr>`;
+    });
+    const app = (data.notas || []).map(n => {
+        const ehEsta = esta && n.id === esta.id;
+        const us = n.kaffa ? 'KAFFA' : (n.us !== null && n.us !== undefined ? fmtVal(parseFloat(n.us)) : '');
+        return `<tr class="${ehEsta ? 'esta' : ''}"><td>${dataBR(n.criado_em)}${ehEsta ? ' (esta)' : ''}</td><td>${esc(n.aba || n.user_email || '')}</td>` +
+            `<td>${esc(n.topografo)}</td><td>${dataBR(n.data_entrada)}</td><td>${us}</td><td>${esc(n.ambiental_servidao || '')}</td>` +
+            `<td>${n.gedex_ok ? 'OK' : ''}</td><td>${n.planilha_linha || ''}</td></tr>`;
+    });
+    const hist = (data.historico || []).map(p => {
+        const amb = p.ambiental === 'SIM' ? (p.servidao ? 'VA-' + p.servidao : 'VA') : (p.ambiental || '');
+        const us = p.kaffa ? 'KAFFA' : fmtVal(parseFloat(p.total) || 0);
+        return `<tr><td>${esc(p.data_registro)}</td><td>${esc(p.topografo)}</td><td>${us}</td><td>${esc(amb)}</td></tr>`;
+    });
+
+    return `<div class="ocorr-secao"><h4>Na planilha (${plan.length})</h4>` +
+        tabela(['Aba', 'Linha', 'Topógrafo', 'Entrada', 'US', 'Amb/Serv', 'Ordem', 'REQC', 'Fechamento', 'Obs', 'Gedex'], plan) + '</div>' +
+        `<div class="ocorr-secao"><h4>Notas no app (${app.length})</h4>` +
+        tabela(['Criada', 'Aba', 'Topógrafo', 'Entrada', 'US', 'Amb/Serv', 'Gedex', 'Linha'], app) + '</div>' +
+        `<div class="ocorr-secao"><h4>Contagens no histórico (${hist.length})</h4>` +
+        tabela(['Data', 'Topógrafo', 'US', 'Amb/Serv'], hist) + '</div>';
 }
 
 function abrirNota(id) {
@@ -1030,6 +1270,7 @@ function abrirNota(id) {
 
     $('tela-notas').classList.add('hidden');
     voltarUpload();
+    setKaffa(Boolean(nota.kaffa)); // recontagem de uma nota que era Kaffa
 }
 
 // ===== HISTÓRICO =====
@@ -1086,6 +1327,7 @@ function renderizarHistorico() {
         const ambTag = proj.ambiental === 'SIM' ? '<span class="hist-tag amb">AMB ✓</span>' : '';
         const servTag = proj.servidao ? `<span class="hist-tag ser">${proj.servidao}</span>` : '';
         const kmTag = parseFloat(proj.km_valor) > 0 ? `<span class="hist-tag km">KM ${fmtVal(parseFloat(proj.km_valor))}</span>` : '';
+        const kaffaTag = proj.kaffa ? '<span class="hist-tag kaffa">KAFFA</span>' : '';
         const postesArr = proj.postes || [];
         const total = parseFloat(proj.total) || 0;
 
@@ -1093,10 +1335,10 @@ function renderizarHistorico() {
             <div>
                 <div class="hist-ns">NS: ${proj.ns}</div>
                 <div class="hist-meta">${postesArr.length} ITENS • ${proj.data_registro}</div>
-                <div class="hist-tags">${cats}${topoTag}${ambTag}${servTag}${kmTag}</div>
+                <div class="hist-tags">${kaffaTag}${cats}${topoTag}${ambTag}${servTag}${kmTag}</div>
             </div>
             <div style="text-align:right">
-                <div class="hist-total">US ${fmtVal(total)}</div>
+                <div class="hist-total">${proj.kaffa ? 'KAFFA' : 'US ' + fmtVal(total)}</div>
             </div>
             <button class="hist-del" onclick="apagarProjeto(${proj.id})">🗑</button>
         </div>`;
@@ -1132,6 +1374,7 @@ function exportarExcel() {
         "Itens": (h.postes || []).length,
         "KM (US)": fmtVal(parseFloat(h.km_valor) || 0),
         "Total (US)": fmtVal(parseFloat(h.total) || 0),
+        "Kaffa": h.kaffa ? 'SIM' : '',
         "Categorias": (h.categorias_globais || []).join(', ') || 'Nenhuma'
     }));
 
